@@ -66,10 +66,13 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
             _webSocket.OnOpen += WebSocket_OnOpen;
 
             // Logging config
-            _webSocket.Log.Level = LogLevel.Trace;
+            _webSocket.Log.Level = LogLevel.Warn;
             _webSocket.Log.Output = (logData, message) =>
             {
-                Log.Debug($"[{logData.Level}] {logData.Message}");
+                Log.Warning(
+                    "WebSocket transport warning for lane {LaneId}; level={Level}",
+                    laneId,
+                    logData.Level);
             };
             _webSocket.SslConfiguration.EnabledSslProtocols = SslProtocols.Tls12;
 
@@ -86,7 +89,7 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
             else
             {
                 // Optionally do something if Connect failed
-                Log.Warning("WebSocket failed to connect.");
+                Log.Warning("WebSocket connection failed for lane {LaneId}", laneId);
             }
         }
 
@@ -140,7 +143,11 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
 
         private void WebSocket_OnClose(object sender, CloseEventArgs e)
         {
-            Log.Information($"WebSocket closed: {e.Reason}");
+            Log.Information(
+                "WebSocket closed for lane {LaneId}; code={CloseCode} clean={WasClean}",
+                laneId,
+                e.Code,
+                e.WasClean);
             isConnected = false;
             ConnectionStateChanged?.Invoke(this, false);
 
@@ -161,17 +168,28 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
 
         private void WebSocket_OnError(object sender, WebSocketSharp.ErrorEventArgs e)
         {
-            Log.Error($"WebSocket Error: {e.Message}");
+            Log.Error("WebSocket transport error for lane {LaneId}", laneId);
             // optional: if not connected, you might handle reconnect here
             // but typically OnClose triggers the main reconnect logic
         }
 
         private WebsocketTransmissionChargeModel CallTerminal(TerminalMessageModel terminalMessageModel)
         {
+            var stopwatch = Stopwatch.StartNew();
             try
             {
+                Log.Information(
+                    "Terminal request started: RequestId={RequestId} LaneId={LaneId} TerminalType=PAX",
+                    terminalMessageModel.RequestId,
+                    terminalMessageModel.LaneId);
                 var terminalResult = TerminalTransmitter.TransmitToTerminal(terminalMessageModel);
-                Log.Information("Terminal successfully called with Request Id: " + terminalMessageModel.RequestId);
+                stopwatch.Stop();
+                Log.Information(
+                    "Terminal request completed: RequestId={RequestId} LaneId={LaneId} " +
+                    "TerminalType=PAX ElapsedMs={ElapsedMs}",
+                    terminalMessageModel.RequestId,
+                    terminalMessageModel.LaneId,
+                    stopwatch.ElapsedMilliseconds);
                 return new WebsocketTransmissionChargeModel()
                 {
                     Status = true,
@@ -184,7 +202,14 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
             }
             catch (Exception ex)
             {
-                Log.Error("Error with calling terminal: " + ex.Message);
+                stopwatch.Stop();
+                Log.Error(
+                    "Terminal request failed: RequestId={RequestId} LaneId={LaneId} " +
+                    "TerminalType=PAX ErrorType={ErrorType} ElapsedMs={ElapsedMs}",
+                    terminalMessageModel.RequestId,
+                    terminalMessageModel.LaneId,
+                    ex.GetType().Name,
+                    stopwatch.ElapsedMilliseconds);
                 return new WebsocketTransmissionChargeModel()
                 {
                     Status = false,
@@ -207,7 +232,13 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
         {
             // Handle inbound message
             TerminalMessageModel terminalMessageModel = WebsocketSerializer.DeserializeTerminalMessageModel(e.Data, _websocketConnectionModel);
-            Log.Information("Message Received: " + e.Data);
+            Log.Information(
+                "Terminal request received: RequestId={RequestId} LaneId={LaneId} " +
+                "Action={Action} TerminalType={TerminalType}",
+                terminalMessageModel.RequestId,
+                terminalMessageModel.LaneId,
+                terminalMessageModel.Action,
+                terminalMessageModel.TerminalType);
             // Because we're creating one websocket per instance of the terminal, we need to 
             // double check that the laneId value passed to us from the websocket is equal to this
             // uniquely valued laneId.
@@ -221,15 +252,32 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
                         var websocketChargeString = JsonSerializer.Serialize(websocketTransmissionChargeModel);
                         var encodedChargeString = Encoding.UTF8.GetBytes(websocketChargeString);
                         _webSocket.Send(encodedChargeString);
+                        Log.Information(
+                            "Terminal response sent: RequestId={RequestId} LaneId={LaneId} " +
+                            "TerminalType=PAX Status={Status}",
+                            terminalMessageModel.RequestId,
+                            terminalMessageModel.LaneId,
+                            websocketTransmissionChargeModel.Status);
                     } catch (Exception ex)
                     {
-                        Log.Error(ex.Message);
+                        Log.Error(
+                            "Terminal response failed: RequestId={RequestId} LaneId={LaneId} " +
+                            "TerminalType=PAX ErrorType={ErrorType}",
+                            terminalMessageModel.RequestId,
+                            terminalMessageModel.LaneId,
+                            ex.GetType().Name);
                     }
                 }
                 if (terminalMessageModel.Action == "charge" && terminalMessageModel.TerminalType == "NEWPOS")
                 {
+                    var stopwatch = Stopwatch.StartNew();
                     try
                     {
+                        Log.Information(
+                            "Terminal request started: RequestId={RequestId} LaneId={LaneId} " +
+                            "TerminalType=NEWPOS",
+                            terminalMessageModel.RequestId,
+                            terminalMessageModel.LaneId);
                         var tppDeviceInput = new TPPDeviceCallerInput
                         {
                             Host = ipAddress,
@@ -251,15 +299,36 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
                         var websocketChargeString = JsonSerializer.Serialize(websocketTransmissionChargeModel);
                         var encodedChargeString = Encoding.UTF8.GetBytes(websocketChargeString);
                         _webSocket.Send(encodedChargeString);
+                        stopwatch.Stop();
+                        Log.Information(
+                            "Terminal request completed: RequestId={RequestId} LaneId={LaneId} " +
+                            "TerminalType=NEWPOS Status={Status} ElapsedMs={ElapsedMs}",
+                            terminalMessageModel.RequestId,
+                            terminalMessageModel.LaneId,
+                            websocketTransmissionChargeModel.Status,
+                            stopwatch.ElapsedMilliseconds);
                     }
                     catch (Exception ex)
                     {
-                        Log.Error(ex.Message);
+                        stopwatch.Stop();
+                        Log.Error(
+                            "Terminal request failed: RequestId={RequestId} LaneId={LaneId} " +
+                            "TerminalType=NEWPOS ErrorType={ErrorType} ElapsedMs={ElapsedMs}",
+                            terminalMessageModel.RequestId,
+                            terminalMessageModel.LaneId,
+                            ex.GetType().Name,
+                            stopwatch.ElapsedMilliseconds);
                     }
                 }
                 else
                 {
-                    Log.Error("Unsupported payment method called: " + terminalMessageModel.Action);
+                    Log.Error(
+                        "Unsupported terminal request: RequestId={RequestId} LaneId={LaneId} " +
+                        "Action={Action} TerminalType={TerminalType}",
+                        terminalMessageModel.RequestId,
+                        terminalMessageModel.LaneId,
+                        terminalMessageModel.Action,
+                        terminalMessageModel.TerminalType);
                     var websocketErrorModel = new WebsocketTransmissionChargeModel()
                     {
                         Status = false,
