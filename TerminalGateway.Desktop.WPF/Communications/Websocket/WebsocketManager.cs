@@ -254,7 +254,7 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
                         _webSocket.Send(encodedChargeString);
                         Log.Information(
                             "Terminal response sent: RequestId={RequestId} LaneId={LaneId} " +
-                            "TerminalType=PAX Status={Status}",
+                            "TerminalType=PAX TransportStatus={TransportStatus}",
                             terminalMessageModel.RequestId,
                             terminalMessageModel.LaneId,
                             websocketTransmissionChargeModel.Status);
@@ -268,7 +268,7 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
                             ex.GetType().Name);
                     }
                 }
-                if (terminalMessageModel.Action == "charge" && terminalMessageModel.TerminalType == "NEWPOS")
+                else if (terminalMessageModel.Action == "charge" && terminalMessageModel.TerminalType == "NEWPOS")
                 {
                     var stopwatch = Stopwatch.StartNew();
                     try
@@ -302,10 +302,13 @@ namespace TerminalGateway.Desktop.WPF.Communications.Websocket
                         stopwatch.Stop();
                         Log.Information(
                             "Terminal request completed: RequestId={RequestId} LaneId={LaneId} " +
-                            "TerminalType=NEWPOS Status={Status} ElapsedMs={ElapsedMs}",
+                            "TerminalType=NEWPOS DeviceResponseReceived={DeviceResponseReceived} " +
+                            "DeviceTimedOut={DeviceTimedOut} DeviceCancelled={DeviceCancelled} ElapsedMs={ElapsedMs}",
                             terminalMessageModel.RequestId,
                             terminalMessageModel.LaneId,
-                            websocketTransmissionChargeModel.Status,
+                            result.Success,
+                            result.TimedOut,
+                            result.WasCancelled,
                             stopwatch.ElapsedMilliseconds);
                     }
                     catch (Exception ex)

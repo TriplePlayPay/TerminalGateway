@@ -118,9 +118,8 @@ namespace TerminalGateway.Desktop.WPF.Communications.NewPos
                         Buffer.BlockCopy(payload, 0, packedMessage, packedHeader.Length + packedPayloadLength.Length, payload.Length);
                         Buffer.BlockCopy(packedCrc, 0, packedMessage, packedHeader.Length + packedPayloadLength.Length + payload.Length, packedCrc.Length);
 
-                        Log.Information($"Sending binary message (hex): {BitConverter.ToString(packedMessage).Replace("-", "")}");
                         stream.Write(packedMessage, 0, packedMessage.Length);
-                        Log.Information($"Message sent: {message}");
+                        Log.Information("Terminal command sent; attempt={Attempt}", attempt + 1);
 
                         // Wait for ACK or NACK
                         DateTime startTime = DateTime.Now;
@@ -141,12 +140,12 @@ namespace TerminalGateway.Desktop.WPF.Communications.NewPos
                                     byte responseByte = response[0];
                                     if (responseByte == ACK_MESSAGE)
                                     {
-                                        Log.Information("ACK received from server");
+                                        Log.Information("Terminal command acknowledged; attempt={Attempt}", attempt + 1);
                                         return true;
                                     }
                                     else if (responseByte == NACK_MESSAGE)
                                     {
-                                        Log.Warning("NACK received from server, retrying...");
+                                        Log.Warning("Terminal command rejected; attempt={Attempt}", attempt + 1);
                                         break;
                                     }
                                     else
@@ -237,14 +236,6 @@ namespace TerminalGateway.Desktop.WPF.Communications.NewPos
                     return null;
                 }
 
-                // Reconstruct the entire message for logging
-                byte[] fullMessage = new byte[header.Length + payload.Length + receivedCrc.Length];
-                Buffer.BlockCopy(header, 0, fullMessage, 0, header.Length);
-                Buffer.BlockCopy(payload, 0, fullMessage, header.Length, payload.Length);
-                Buffer.BlockCopy(receivedCrc, 0, fullMessage, header.Length + payload.Length, receivedCrc.Length);
-
-                Log.Information($"Received binary message (hex): {BitConverter.ToString(fullMessage).Replace("-", "")}");
-
                 if (protocolVersion != PROTOCOL_VERSION)
                 {
                     Log.Warning("Incompatible protocol version.");
@@ -258,7 +249,7 @@ namespace TerminalGateway.Desktop.WPF.Communications.NewPos
                 if (calculatedCrc == (uint)receivedCrcValue)
                 {
                     string decodedMessage = Encoding.UTF8.GetString(payload);
-                    Log.Information($"Message received correctly: {decodedMessage}");
+                    Log.Information("Terminal response received and validated");
                     stream.Write(new byte[] { ACK_MESSAGE }, 0, 1);
                     return decodedMessage;
                 }
